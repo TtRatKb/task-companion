@@ -25,7 +25,7 @@ import {InboxProcessor} from './components/InboxProcessor';
 import {applyInboxTriage,inboxQueue,type InboxTriagePatch} from './inboxTriage';
 import type {TaskTemplate} from './types';
 import {AIImport} from './components/AIImport';
-import {prepareAITask,aiDuplicate,undoAIImport} from './aiImport';
+import {prepareAITask,aiDuplicate,undoAIImport,prepareAITemplate,aiTemplateDuplicate,undoAITemplates} from './aiImport';
 type TaskGroup={key:string;title:string|null;description?:string;tasks:Task[]};
 const repo=new LocalTaskRepository();const route=():View=>{const p=location.hash.slice(1).split('/');return p[0]==='today'?{kind:'today'}:p[0]==='upcoming'?{kind:'upcoming'}:p[0]==='week'?{kind:'week'}:p[0]==='calendar'?{kind:'calendar'}:p[0]==='deadlines'?{kind:'deadlines'}:p[0]==='templates'?{kind:'templates'}:p[0]==='bundles'?{kind:'bundles'}:p[0]==='search'?{kind:'search'}:p[0]==='project'?{kind:'project',id:p[1]}:{kind:'inbox'}};
 export default function App(){
@@ -40,7 +40,7 @@ export default function App(){
  [moveUndo,setMoveUndo]=useState<{receipt:TransferReceipt;title:string}|null>(null),
  [calendarUndo,setCalendarUndo]=useState<CalendarPlanReceipt|null>(null),
  [executionUndo,setExecutionUndo]=useState<CalendarExecutionReceipt|null>(null);
- const [aiOpen,setAIOpen]=useState(false),[aiUndo,setAIUndo]=useState<Task[]|null>(null);
+ const [aiOpen,setAIOpen]=useState(false),[aiUndo,setAIUndo]=useState<{tasks:Task[];templates:TaskTemplate[]}|null>(null);
  const {reminderSettings,updateReminderSettings}=useDeadlineNotifications(data.tasks);
  useEffect(()=>{
    let loaded:AppData;
@@ -90,13 +90,15 @@ export default function App(){
   return()=>removeEventListener('keydown',f);
  },[]);
  const commit=(next:AppData)=>{repo.save(next);localDataRef.current=next;setData(next);cloudRef.current?.notifyLocalChange()};const navigate=(v:View)=>{location.hash=v.kind==='project'?'project/'+v.id:v.kind};
- const importAI=(rows:{value:unknown;allowDuplicate:boolean}[])=>{
+ const importAI=(rows:{value:unknown;allowDuplicate:boolean}[],templateRows:unknown[])=>{
  if(error)throw new Error('Lokale Daten konnten nicht sicher gelesen werden.');
- const current=localDataRef.current,imported:Task[]=[];
- for(const row of rows){const task=prepareAITask(row.value,current);if(aiDuplicate(task,[...current.tasks,...imported])&&!row.allowDuplicate)throw new Error('Mögliches Duplikat: '+task.title);imported.push(task)}
- commit({...current,tasks:[...current.tasks,...imported]});setAIUndo(imported);setAIOpen(false);
+ const current=localDataRef.current,imported:Task[]=[],templates:TaskTemplate[]=[];
+ for(const row of templateRows){const t=prepareAITemplate(row);if(aiTemplateDuplicate(t,[...current.templates,...templates]))throw new Error('Vorlagenname bereits vorhanden: '+t.name);templates.push(t)}
+ const next={...current,templates:[...current.templates,...templates]};
+ for(const row of rows){const task=prepareAITask(row.value,next);if(aiDuplicate(task,[...current.tasks,...imported])&&!row.allowDuplicate)throw new Error('Mögliches Duplikat: '+task.title);imported.push(task)}
+ commit({...next,tasks:[...current.tasks,...imported]});setAIUndo({tasks:imported,templates});setAIOpen(false);
  };
- const undoAI=()=>{if(!aiUndo)return;const current=localDataRef.current,next=undoAIImport(current,aiUndo);commit(next);setAIUndo(null);setNotice((current.tasks.length-next.tasks.length)+' unveränderte importierte Aufgaben entfernt.');};
+ const undoAI=()=>{if(!aiUndo)return;const current=localDataRef.current,next=undoAITemplates(undoAIImport(current,aiUndo.tasks),aiUndo.templates);commit(next);setAIUndo(null);setNotice((current.tasks.length-next.tasks.length)+' unveränderte Aufgaben und '+(current.templates.length-next.templates.length)+' unveränderte Vorlagen entfernt.');};
  const active=data.tasks.filter(t=>!t.completedAt||t.recurrence!==null);
  const groups=useMemo<TaskGroup[]>(()=>{
    if(view.kind==='inbox')return [{key:'inbox',title:null,tasks:active.filter(t=>t.projectId===null)}];
@@ -329,7 +331,7 @@ export default function App(){
  </section>)}
  {view.kind!=='templates'&&view.kind!=='search'&&view.kind!=='calendar'&&view.kind!=='bundles'&&(quick?<QuickCapture key={captureVersion} projectId={view.kind==='project'?view.id??null:null} onSave={saveQuick} onCancel={()=>setQuick(false)} onMore={draft=>setEditorDraft(draft)}/>:<button className="add-row" onClick={()=>setQuick(true)}><Plus/>Aufgabe hinzufügen <kbd>Q</kbd></button>)}</div><AppShortcutRail view={view}/></div></main>
  {aiOpen&&<AIImport data={data} onClose={()=>setAIOpen(false)} onImport={importAI}/>}
- {aiUndo&&<div className="snackbar" role="status">{aiUndo.length} Aufgaben importiert. <button onClick={undoAI}>Rückgängig</button><button aria-label="Importmeldung schließen" onClick={()=>setAIUndo(null)}>×</button></div>}
+ {aiUndo&&<div className="snackbar" role="status">{aiUndo.tasks.length} Aufgaben und {aiUndo.templates.length} Vorlagen importiert. <button onClick={undoAI}>Rückgängig</button><button aria-label="Importmeldung schließen" onClick={()=>setAIUndo(null)}>×</button></div>}
  {searchTemplate&&<TemplateEditor key={searchTemplate.id} template={searchTemplate}
   onSave={saveTemplateDefinition} onClose={()=>setSearchTemplate(undefined)}/>}
  {(editor||editorDraft)&&<TaskEditor task={editor} initialDraft={editorDraft} projects={data.projects} initialProject={view.kind==='project'?view.id:null} onClose={()=>{setEditor(undefined);setEditorDraft(undefined)}} onSave={saveEditor} onSaveAndMoveStep={editor?saveAndMoveStep:undefined} onSaveTemplate={saveTaskTemplate} onDelete={editor?()=>{if(confirm('Aufgabe wirklich löschen?')){commit({...data,tasks:data.tasks.filter(t=>t.id!==editor.id)});setEditor(undefined)}}:undefined}/>}
