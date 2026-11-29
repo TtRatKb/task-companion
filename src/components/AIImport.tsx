@@ -29,6 +29,7 @@ export function AIImport({data,onClose,onImport}:{data:AppData;onClose:()=>void;
  {task.description&&<p>{task.description}</p>}{!!task.subtasks?.length&&<ul>{task.subtasks.map((s,j)=><li key={j}>{s.title} · {s.plannedDate??'ohne Termin'} · {s.estimatedMinutes??'–'} Min.</li>)}</ul>}
  {aiWarnings(task).map(w=><p key={w} role="status">{w}</p>)}</>}
  {problem&&<p role="alert">{problem}</p>}
+ {task&&<label>Projekt <select value={task.projectId??''} onChange={e=>{const row=JSON.parse(entry.raw);row.project=data.projects.find(p=>p.id===e.target.value)?.name??null;change(i,{raw:JSON.stringify(row,null,2),allowDuplicate:false})}}><option value="">Eingang</option>{data.projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
  {duplicate(i)&&<label><input type="checkbox" checked={entry.allowDuplicate} onChange={e=>change(i,{allowDuplicate:e.target.checked})}/> Mögliches Duplikat – trotzdem importieren</label>}
  <details open={problem?true:undefined}><summary>Aufgabenfelder bearbeiten (JSON)</summary><textarea aria-label={'Aufgabe '+(i+1)+' bearbeiten'} rows={8} value={entry.raw} onChange={e=>change(i,{raw:e.target.value,allowDuplicate:false})} style={{width:'100%'}}/></details>
  </fieldset>})}

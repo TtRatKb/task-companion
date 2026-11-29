@@ -1,5 +1,6 @@
 import {todayLocal,isValidDate} from './date';
 import {id} from './domain';
+import {migrateData} from './repository';
 import {taskFromTemplate} from './checklists';
 import {expandTaskTemplate,extractTemplatePlaceholders} from './templateVariables';
 import {resolveRelativeSubtasks,templateAnchorKind} from './relativePlanning';
@@ -51,7 +52,8 @@ export const aiDuplicate=(t:Task,others:Task[])=>others.some(x=>(!x.completedAt|
 export const aiMinutes=(t:Task)=>t.estimatedMinutes??(t.subtasks??[]).reduce((n,s)=>n+(s.estimatedMinutes??0),0);
 export const aiWarnings=(t:Task)=>[...(t.scheduledDate&&t.deadlineDate&&t.scheduledDate>t.deadlineDate?['Planung nach Deadline']:[]),...((t.subtasks??[]).some(s=>s.plannedDate&&t.deadlineDate&&s.plannedDate>t.deadlineDate)?['Unteraufgabe nach Deadline']:[])];
 export function undoAIImport(data:AppData,imported:Task[]):AppData{
- const unchanged=new Set(imported.filter(old=>data.tasks.some(t=>t.id===old.id&&t.updatedAt===old.updatedAt&&t.completedAt===null&&t.title===old.title)&&!data.completionEvents.some(e=>e.taskId===old.id)).map(t=>t.id));
+ const canonical=(t:Task)=>JSON.stringify(migrateData({...data,tasks:[t]}).tasks[0]);
+ const unchanged=new Set(imported.filter(old=>data.tasks.some(t=>t.id===old.id&&canonical(t)===canonical(old))&&!data.completionEvents.some(e=>e.taskId===old.id)).map(t=>t.id));
  return {...data,tasks:data.tasks.filter(t=>!unchanged.has(t.id))};
 }
 export function buildAIPrompt(data:AppData,now=new Date()):string{return [
