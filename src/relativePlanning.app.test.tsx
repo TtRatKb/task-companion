@@ -1,9 +1,16 @@
-import {beforeEach,describe,expect,it} from 'vitest';
+import {beforeEach,describe,expect,it,vi} from 'vitest';
 import {fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from './App';
 import {emptyData,type TaskTemplate} from './types';
 import {STORAGE_KEY} from './repository';
+
+
+// Fixed reference day: these fixtures test editing, not overdue rendering.
+vi.mock('./date',async(importOriginal)=>{
+ const actual=await importOriginal<typeof import('./date')>();
+ return {...actual,todayLocal:(now=new Date('2026-11-10T12:00:00Z'))=>actual.todayLocal(now)};
+});
 
 const template:TaskTemplate={
  id:'school-1',name:'Klassenarbeit vorbereiten',description:'ClassTime-Checkliste',
